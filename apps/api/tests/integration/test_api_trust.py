@@ -92,3 +92,11 @@ async def test_flag_payload_carries_verifier_when_present(client_with_flags):
     by_check = {f["verdicts"]["check_id"]: f.get("verifier") for f in r.json()["flags"]}
     assert by_check["R-01-REQ"] == {"agrees": True, "reason": "second reviewer agrees"}
     assert by_check["R-99-REQ"] is None  # never verified -> absent
+
+
+async def test_reliability_is_served_on_every_flag_even_certified(client_with_flags):
+    """Per-flag structural badge and per-rule accuracy answer different
+    questions, so both ship on every flag."""
+    r = await client_with_flags.get("/products/turbotax-free")
+    for f in r.json()["flags"]:
+        assert f["trust"]["reliability"] in ("strong", "mixed", "weak")

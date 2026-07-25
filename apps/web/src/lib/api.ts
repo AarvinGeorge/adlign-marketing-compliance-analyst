@@ -117,7 +117,8 @@ export interface ApiFlag {
   severity_overridden?: boolean;
   // per-flag trust signal, best available first (measured > verifier >
   // reliability). Optional: legacy payloads lack it.
-  trust?: { kind: "measured" | "verifier" | "reliability"; label: string; detail: string };
+  trust?: { kind: "measured" | "verifier" | "reliability"; label: string;
+            detail: string; reliability?: "strong" | "mixed" | "weak" };
   // per-flag independent verifier agreement; null/absent until verified.
   verifier?: { agrees: boolean; reason: string } | null;
   verdicts: ApiVerdicts;
@@ -144,6 +145,16 @@ export interface ApiCluster {
   member_cluster_ids?: string[];
 }
 
+export interface ApiRunProgress {
+  phase: "starting" | "discovering" | "fetching" | "analyzing" | "grouping" | "done";
+  label: string;
+  done: number;
+  total: number;
+  pct: number;
+  eta_seconds: number | null; // null = not enough signal yet
+  elapsed_seconds: number;
+}
+
 export interface ApiProductDetail {
   product: { id: string; name: string; status: string };
   properties: ApiProperty[];
@@ -152,6 +163,7 @@ export interface ApiProductDetail {
   clusters?: ApiCluster[]; // optional: older payloads lack it
   run_id?: string | null;
   model_config?: { check?: string } | null;
+  progress?: ApiRunProgress | null; // present only while a run is active
 }
 
 export interface ApiDispositionResult {

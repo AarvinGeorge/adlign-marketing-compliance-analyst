@@ -14,6 +14,7 @@ meta:
 
 from __future__ import annotations
 
+import asyncio
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from urllib.parse import urlparse
@@ -121,7 +122,9 @@ async def discover_urls(
     urls = diversify(urls, _MAX_RANKED)
     scored: list[dict] = []
     for i in range(0, len(urls), _BATCH):
-        scored.extend(ranker(rules, urls[i:i + _BATCH]))
+        # off the event loop: ranker is a blocking LLM call, and holding the
+        # loop here made the whole API unresponsive for the duration of a run
+        scored.extend(await asyncio.to_thread(ranker, rules, urls[i:i + _BATCH]))
     chosen = select_top(scored, max(1, cap - 1))
     root = root_url.rstrip("/")
     return [root] + [u for u in chosen if u != root]

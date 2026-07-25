@@ -17,6 +17,8 @@ meta:
 
 from __future__ import annotations
 
+import asyncio
+
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -87,6 +89,7 @@ async def start_live_run(
     statuses: dict[str, str] = {}
     for prop in properties:
         await _emit(session, run.id, "node_started", "ingest", {}, )
+        await session.commit()
         try:
             if prop.kind == "website":
                 from adlign.services.ingestion.crawler import (crawl_website,
@@ -105,6 +108,7 @@ async def start_live_run(
                         await _emit(session, run.id, "pages_discovered",
                                     "ingest", {"mode": "semantic",
                                                "candidates": len(urls)})
+                        await session.commit()
                         pages = await fetch_urls(urls)
                 if not pages:  # no ranker or no sitemap: BFS fallback
                     pages = await crawl_website(prop.url_or_handle,
@@ -152,6 +156,11 @@ async def _store_material(
     session.add(RunInventory(run_id=run.id, ref=ref, content_hash=digest))
     await _emit(session, run.id, "material_fetched", "ingest",
                 {"ref": ref, "cache_hit": cache_hit})
+    # commit so the event is VISIBLE to the polling API mid-run. _emit only
+    # session.add()s, and the main run path otherwise commits once at the very
+    # end — which is why no progress was ever observable while a run was in
+    # flight. Matches the DB-as-checkpoint doctrine (partial state persists).
+    await session.commit()
 
 
 async def register_paste(
@@ -219,10 +228,18 @@ async def resume_checking(session: AsyncSession, invoke, labeler, run_id: str) -
                                       extra_keywords=anchors,
                                       keywords=b["keywords"])
             if windows:
-                footer_outcomes[rule_id] = run_check(
-                    "\n\n".join(windows), rule, checks, library, invoke)
+                footer_outcomes[rule_id] = await asyncio.to_thread(
+                    run_check, "\n\n".join(windows), rule, checks, library,
+                    invoke)
 
-    for material in materials:
+    # progress: the check phase is the longest part of a run and used to emit
+    # nothing until it finished (check_result fires in one burst after the
+    # loop), so the UI had no signal to show. These two events are advisory
+    # observability only — they carry no verdict data and change no behavior.
+    await _emit(session, run.id, "node_started", "check",
+                {"materials": len(materials)})
+    await session.commit()
+    for checked_i, material in enumerate(materials, 1):
         body = strip_shared(material.extracted_text, shared) if shared \
             else material.extracted_text
         carries_shared = shared and page_has_shared_block(material.extracted_text, shared)
@@ -235,8 +252,9 @@ async def resume_checking(session: AsyncSession, invoke, labeler, run_id: str) -
                                       keywords=b["keywords"])
             outcomes_here = []
             if windows:
-                outcomes_here.append(("page", run_check(
-                    "\n\n".join(windows), rule, checks, library, invoke)))
+                outcomes_here.append(("page", await asyncio.to_thread(
+                    run_check, "\n\n".join(windows), rule, checks, library,
+                    invoke)))
             if carries_shared and rule_id in footer_outcomes:
                 outcomes_here.append(("shared", footer_outcomes[rule_id]))
             if not outcomes_here:
@@ -264,6 +282,11 @@ async def resume_checking(session: AsyncSession, invoke, labeler, run_id: str) -
                     session.add(flag)
                     flag_rows.append(flag)
                     row["flag_id"] = flag.id
+        # one per material, so the UI can show real analysis progress and
+        # derive a rate-based ETA from the event timestamps
+        await _emit(session, run.id, "material_checked", "check",
+                    {"checked": checked_i, "materials": len(materials)})
+        await session.commit()  # visible mid-run (see _store_material note)
     # flags MUST flush before their events (FK; same pattern as corpus_run —
     # the ORM's insert ordering does not respect this dependency reliably)
     await session.flush()
@@ -273,7 +296,11 @@ async def resume_checking(session: AsyncSession, invoke, labeler, run_id: str) -
                      else "needs_review", "tag": flag.intersection_tag},
                     flag_id=flag.id)
 
-    clusters = cluster_flags(
+    await _emit(session, run.id, "node_started", "cluster",
+                {"flags": len(flag_rows)})
+    await session.commit()
+    clusters = await asyncio.to_thread(
+        cluster_flags,
         [{"id": f.id, "check_id": f.check_id, "evidence_quote": f.evidence_quote}
          for f in flag_rows], labeler)
     from adlign.db.models import Cluster

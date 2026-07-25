@@ -43,8 +43,17 @@ export interface ProductSummary {
   coverage: PropertyCoverage[];
   lastChecked: string | null;
   runId: string | null;
-  // running: real material_fetched count vs the run's crawl cap (no timers)
-  progress: { fetched: number; cap: number } | null;
+  // running: server-derived phase + counter + overall pct + rate-based ETA
+  // (from the run's own events; eta null = still estimating). No timers.
+  progress: {
+    phase: string;
+    label: string;
+    done: number;
+    total: number;
+    pct: number;
+    etaSeconds: number | null;
+    elapsedSeconds: number;
+  } | null;
   // awaiting_input (legacy runs only): mediums parked for paste or skip
   parked: ParkedProperty[];
   // mediums the run auto-skipped (automated fetch unavailable); quiet note

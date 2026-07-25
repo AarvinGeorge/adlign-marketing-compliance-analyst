@@ -26,7 +26,6 @@ import {
   getMetricsApi,
   getProductDetailApi,
   getProductsApi,
-  getRunEventsApi,
   getScorecardApi,
   patchFlagSeverity,
   patchIssueState,
@@ -207,40 +206,14 @@ export function useProducts(): {
     })),
   });
 
-  // material_fetched progress only for products whose run is active
-  const activeItems = apiItems.filter(
-    (p) => p.run_id && ACTIVE_STATUSES.has(p.last_run_status ?? "")
-  );
-  const events = useQueries({
-    queries: activeItems.map((p) => ({
-      queryKey: ["run-events", p.run_id],
-      queryFn: () => getRunEventsApi(p.run_id as string),
-      refetchInterval: POLL_MS,
-    })),
-  });
-  const fetchedByRun = useMemo(() => {
-    const map = new Map<string, number>();
-    activeItems.forEach((p, i) => {
-      const evs = events[i]?.data ?? [];
-      map.set(
-        p.run_id as string,
-        evs.filter((e) => e.type === "material_fetched").length
-      );
-    });
-    return map;
-  }, [activeItems, events]);
-
+  // progress now comes from the product detail payload (server-derived phase,
+  // counter, pct and ETA), so the separate per-run events poll is gone.
   const products = useMemo(
     () =>
       apiItems.map((item, i) =>
-        buildSummary(
-          item,
-          details[i]?.data,
-          lifecycles,
-          item.run_id ? fetchedByRun.get(item.run_id) ?? 0 : 0
-        )
+        buildSummary(item, details[i]?.data, lifecycles)
       ),
-    [apiItems, details, lifecycles, fetchedByRun]
+    [apiItems, details, lifecycles]
   );
 
   return {
@@ -256,8 +229,7 @@ export function useProducts(): {
 function buildSummary(
   item: ApiProductListItem,
   detail: ApiProductDetail | undefined,
-  lifecycles: Record<string, FlagLifecycle>,
-  fetched: number
+  lifecycles: Record<string, FlagLifecycle>
 ): ProductSummary {
   const status = item.last_run_status ?? "";
   const flags = detail?.flags ?? [];
@@ -324,8 +296,16 @@ function buildSummary(
       uiStatus === "flagged" || uiStatus === "clear" ? "Latest run" : null,
     runId: item.run_id,
     progress:
-      uiStatus === "running"
-        ? { fetched, cap: detail?.scores?.config?.cap ?? 20 }
+      uiStatus === "running" && detail?.progress
+        ? {
+            phase: detail.progress.phase,
+            label: detail.progress.label,
+            done: detail.progress.done,
+            total: detail.progress.total,
+            pct: detail.progress.pct,
+            etaSeconds: detail.progress.eta_seconds,
+            elapsedSeconds: detail.progress.elapsed_seconds,
+          }
         : null,
     parked,
     skipped,
@@ -571,8 +551,7 @@ function buildProductView(
       last_run_status: null, // detail is the completed-run surface
     },
     detail,
-    lifecycles,
-    0
+    lifecycles
   );
 
   return {
