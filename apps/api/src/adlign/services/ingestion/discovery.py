@@ -24,8 +24,23 @@ from pydantic import BaseModel, Field
 _NS = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 _DENY_SUBSTR = ("/search", "/login", "/sign-in", "javascript:", ".pdf",
                 ".svg", ".png", ".jpg", ".css", ".js", "/account")
-_MAX_RANKED = 1200  # sanity cap on LLM ranking volume per check
+_MAX_RANKED = 1200  # ceiling on LLM ranking volume per check
 _BATCH = 60
+_MIN_RANKED = 120   # floor: always leave a real pool to choose from
+_POOL_PER_PAGE = 20  # candidates ranked per page the caller actually wants
+
+
+def ranked_volume(cap: int) -> int:
+    """How many sitemap URLs to rank for a check that wants `cap` pages.
+
+    Ranking cost is LLM calls (volume / _BATCH), so ranking the 1200-URL
+    ceiling for a 3-page check burned ~20 calls and minutes of wall clock to
+    then discard almost all of it. Scale the pool to what is being selected,
+    with a floor so small caps still get genuine choice and the old ceiling
+    intact for large ones. diversify() keeps the smaller pool spread across
+    site sections, which is what makes sampling less still representative.
+    """
+    return max(_MIN_RANKED, min(_MAX_RANKED, cap * _POOL_PER_PAGE))
 
 
 class UrlScore(BaseModel):
@@ -119,7 +134,7 @@ async def discover_urls(
     urls = await harvest_sitemap_urls(root_url)
     if not urls:
         return []
-    urls = diversify(urls, _MAX_RANKED)
+    urls = diversify(urls, ranked_volume(cap))
     scored: list[dict] = []
     for i in range(0, len(urls), _BATCH):
         # off the event loop: ranker is a blocking LLM call, and holding the

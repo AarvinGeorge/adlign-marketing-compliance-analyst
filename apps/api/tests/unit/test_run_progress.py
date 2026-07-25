@@ -121,3 +121,14 @@ def test_ingest_start_reads_as_discovering_not_starting():
     p = derive_progress(evs, cap=20, now=T0 + timedelta(seconds=90))
     assert p["phase"] == "discovering"
     assert p["label"] == "Finding relevant pages"
+
+
+def test_no_eta_during_discovery_where_there_is_nothing_to_count():
+    """Observed on a real run: extrapolating from the discovery phase, which
+    has no counter, produced a growing 35-minute estimate on a 3-minute run."""
+    evs = [ev("run_started", "graph", at=0),
+           ev("node_started", "ingest", at=1),
+           ev("pages_discovered", "ingest", {"candidates": 0}, at=50)]
+    p = derive_progress(evs, cap=10, now=T0 + timedelta(seconds=112))
+    assert p["phase"] == "discovering"
+    assert p["eta_seconds"] is None

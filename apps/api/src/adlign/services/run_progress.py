@@ -81,8 +81,13 @@ def derive_progress(
 
     fraction = max(0.0, min(1.0, fraction))
 
+    # An ETA needs a MEASURABLE unit of work. During discovery there is no
+    # counter (done/total is 0/0) and the elapsed time is dominated by an
+    # unbounded sitemap+ranking step, so extrapolating produced numbers that
+    # grew as the run progressed (observed: "35 min left" on a 3 min run).
+    # No countable work -> no rate -> say "estimating" instead of guessing.
     eta: int | None = None
-    if phase != "done" and elapsed >= _MIN_ELAPSED_S and fraction >= _MIN_FRACTION:
+    if total > 0 and phase != "done" and elapsed >= _MIN_ELAPSED_S and fraction >= _MIN_FRACTION:
         remaining = elapsed * (1.0 - fraction) / fraction
         eta = int(round(remaining))
 
