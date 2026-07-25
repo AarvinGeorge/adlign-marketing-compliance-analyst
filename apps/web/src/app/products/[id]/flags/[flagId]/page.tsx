@@ -163,32 +163,33 @@ export default function FlagDetailPage({
                   : lifecycleLabel(lifecycle.state, lifecycle.team)}
               </span>
             </FactRow>
-            {flag.trust?.kind === "reliability" ? (
+            <FactRow label="Measured accuracy">
+              {flag.verdicts.accuracy_measured ? (
+                <span
+                  className="text-xs"
+                  title={flag.verdicts.accuracy_measured.source}
+                >
+                  {Math.round(flag.verdicts.accuracy_measured.accuracy * 100)}%
+                  for this rule
+                </span>
+              ) : (
+                <span className="text-xs text-muted-foreground">
+                  Not yet measured against ground truth
+                </span>
+              )}
+            </FactRow>
+            {/* per-flag structural signal: shown on EVERY flag, because it
+                answers a different question than the per-rule accuracy above */}
+            {flag.trust?.reliability ? (
               <FactRow label="Reliability">
                 <span
                   className="text-xs capitalize text-muted-foreground"
-                  title={flag.trust.detail}
+                  title="Structural indicator for this flag: did the quoted evidence match the page, and did the checker hedge."
                 >
-                  {flag.trust.label.replace("Reliability: ", "")}
+                  {flag.trust.reliability}
                 </span>
               </FactRow>
-            ) : (
-              <FactRow label="Measured accuracy">
-                {flag.verdicts.accuracy_measured ? (
-                  <span
-                    className="text-xs"
-                    title={flag.verdicts.accuracy_measured.source}
-                  >
-                    {Math.round(flag.verdicts.accuracy_measured.accuracy * 100)}%
-                    for this rule
-                  </span>
-                ) : (
-                  <span className="text-xs text-muted-foreground">
-                    Not yet measured against ground truth
-                  </span>
-                )}
-              </FactRow>
-            )}
+            ) : null}
             {flag.verifier ? (
               <FactRow label="Independent review">
                 <span className="text-xs" title={flag.verifier.reason}>

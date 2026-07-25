@@ -115,6 +115,8 @@ export interface FlagTrust {
   kind: "measured" | "verifier" | "reliability";
   label: string;
   detail: string;
+  // per-flag structural signal, present on every flag
+  reliability?: "strong" | "mixed" | "weak";
 }
 
 export interface RunScores {

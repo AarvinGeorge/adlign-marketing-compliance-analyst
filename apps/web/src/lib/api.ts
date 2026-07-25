@@ -47,9 +47,6 @@ export interface ApiScores {
   per_property?: Record<string, number>;
   needs_review_count?: number;
   // live runs carry these; property_status maps propertyId -> fetched |
-  // Live progress for a run still in flight (null once it completes): which
-  // phase, a counter for that phase, overall percent, and a rate-based ETA.
-  // eta_seconds is null while the estimate would be noise ("estimating").
   // needs_input | skipped, config carries the crawl cap for progress.
   property_status?: Record<string, string>;
   config?: { depth?: number; cap?: number };
@@ -120,7 +117,8 @@ export interface ApiFlag {
   severity_overridden?: boolean;
   // per-flag trust signal, best available first (measured > verifier >
   // reliability). Optional: legacy payloads lack it.
-  trust?: { kind: "measured" | "verifier" | "reliability"; label: string; detail: string };
+  trust?: { kind: "measured" | "verifier" | "reliability"; label: string;
+            detail: string; reliability?: "strong" | "mixed" | "weak" };
   // per-flag independent verifier agreement; null/absent until verified.
   verifier?: { agrees: boolean; reason: string } | null;
   verdicts: ApiVerdicts;
