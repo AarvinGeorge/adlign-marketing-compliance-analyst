@@ -74,6 +74,10 @@ def derive_progress(
         fraction = _DISCOVER_END + (_FETCH_END - _DISCOVER_END) * share
     elif _last(events, "pages_discovered"):
         phase, label, fraction = "discovering", "Finding relevant pages", _DISCOVER_END
+    elif _last(events, "node_started", "ingest"):
+        # sitemap harvest + LLM URL ranking: minutes on a big site, and the
+        # only event until pages_discovered. Name it rather than say "Starting".
+        phase, label, fraction = "discovering", "Finding relevant pages", 0.01
 
     fraction = max(0.0, min(1.0, fraction))
 

@@ -112,3 +112,12 @@ def test_pct_never_exceeds_100_when_counts_overshoot():
            ev("material_checked", "check", {"checked": 5, "materials": 2}, at=9)]
     p = derive_progress(evs, cap=2, now=T0 + timedelta(seconds=10))
     assert p["pct"] <= 100
+
+
+def test_ingest_start_reads_as_discovering_not_starting():
+    # sitemap harvest + URL ranking can run for minutes with only this event
+    evs = [ev("run_started", "graph", at=0),
+           ev("node_started", "ingest", at=1)]
+    p = derive_progress(evs, cap=20, now=T0 + timedelta(seconds=90))
+    assert p["phase"] == "discovering"
+    assert p["label"] == "Finding relevant pages"
