@@ -111,12 +111,28 @@ export default function DashboardPage() {
   );
 }
 
+/** "7 of 20 pages · ~2 min left" — the counter for whichever phase the run is
+ *  in, plus a rate-based estimate. While the estimate would be noise the
+ *  server sends null and we say "estimating" rather than show a wrong number. */
+function runProgressDetail(pr: ProductSummary["progress"]): string {
+  if (!pr) return "Starting…";
+  const parts: string[] = [];
+  if (pr.total > 0) parts.push(`${pr.done} of ${pr.total} pages`);
+  if (pr.phase === "done" || pr.phase === "grouping") {
+    parts.push("finishing up");
+  } else if (pr.etaSeconds === null) {
+    parts.push("estimating time…");
+  } else if (pr.etaSeconds < 60) {
+    parts.push("under a minute left");
+  } else {
+    parts.push(`~${Math.round(pr.etaSeconds / 60)} min left`);
+  }
+  return parts.join(" · ");
+}
+
 function ProductCard({ product: p }: { product: ProductSummary }) {
   const startCheck = useStartCheck();
   if (p.status === "running") {
-    const pct = p.progress && p.progress.cap > 0
-      ? Math.min(100, Math.round((p.progress.fetched / p.progress.cap) * 100))
-      : 0;
     return (
       <div className="flex items-center gap-6 rounded-lg border border-border bg-background p-5 pl-6">
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
@@ -124,13 +140,13 @@ function ProductCard({ product: p }: { product: ProductSummary }) {
             <span className="text-[15px] font-medium">{p.name}</span>
             <span className="inline-flex h-5 items-center gap-1.5 rounded-pill bg-accent px-2 text-[11px] font-medium text-accent-foreground">
               <LoaderCircle className="size-2.5 animate-spin" />
-              Checking
+              {p.progress?.label ?? "Checking"}
             </span>
           </div>
           <div className="flex items-center gap-3.5">
-            <Progress value={pct} className="h-1.5 w-80" />
-            <span className="text-xs text-muted-foreground">
-              {p.progress?.fetched ?? 0} of {p.progress?.cap ?? 0} pages fetched
+            <Progress value={p.progress?.pct ?? 0} className="h-1.5 w-80" />
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {runProgressDetail(p.progress)}
             </span>
           </div>
         </div>

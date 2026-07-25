@@ -47,6 +47,9 @@ export interface ApiScores {
   per_property?: Record<string, number>;
   needs_review_count?: number;
   // live runs carry these; property_status maps propertyId -> fetched |
+  // Live progress for a run still in flight (null once it completes): which
+  // phase, a counter for that phase, overall percent, and a rate-based ETA.
+  // eta_seconds is null while the estimate would be noise ("estimating").
   // needs_input | skipped, config carries the crawl cap for progress.
   property_status?: Record<string, string>;
   config?: { depth?: number; cap?: number };
@@ -144,6 +147,16 @@ export interface ApiCluster {
   member_cluster_ids?: string[];
 }
 
+export interface ApiRunProgress {
+  phase: "starting" | "discovering" | "fetching" | "analyzing" | "grouping" | "done";
+  label: string;
+  done: number;
+  total: number;
+  pct: number;
+  eta_seconds: number | null; // null = not enough signal yet
+  elapsed_seconds: number;
+}
+
 export interface ApiProductDetail {
   product: { id: string; name: string; status: string };
   properties: ApiProperty[];
@@ -152,6 +165,7 @@ export interface ApiProductDetail {
   clusters?: ApiCluster[]; // optional: older payloads lack it
   run_id?: string | null;
   model_config?: { check?: string } | null;
+  progress?: ApiRunProgress | null; // present only while a run is active
 }
 
 export interface ApiDispositionResult {
