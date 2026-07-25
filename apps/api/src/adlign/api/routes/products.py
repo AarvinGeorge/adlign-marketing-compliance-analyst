@@ -162,7 +162,26 @@ async def product_detail(product_id: str, request: Request) -> dict:
         scores = latest.scores if latest else None
         if scores:
             scores = {k: v for k, v in scores.items() if k != "outcome_rows"}
+
+        # live progress for a run still in flight: phase + counter + rate-based
+        # ETA, derived from the run's own events. Only computed while the run is
+        # active, so completed runs pay nothing. Observability only.
+        progress = None
+        if latest is not None and latest.status in ("running", "awaiting_input"):
+            from adlign.db.models import Event
+            from adlign.services.run_progress import derive_progress
+
+            rows = (await session.execute(
+                select(Event).where(Event.run_id == latest.id).order_by(Event.ts)
+            )).scalars().all()
+            progress = derive_progress(
+                [{"type": r.event_type, "node": r.node,
+                  "payload": r.payload, "ts": r.ts} for r in rows],
+                cap=(latest.scores or {}).get("config", {}).get("cap"),
+            )
+
         return {
+            "progress": progress,
             "product": {"id": product.id, "name": product.name,
                         "status": product.status},
             "run_id": latest.id if latest else None,  # why-flagged chain source
