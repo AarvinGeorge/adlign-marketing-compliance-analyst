@@ -25,6 +25,7 @@ import {
   deleteScorecardRule,
   getMetricsApi,
   getProductDetailApi,
+  getProductRunsApi,
   getProductsApi,
   getScorecardApi,
   patchFlagSeverity,
@@ -44,6 +45,7 @@ import {
   type ApiMetrics,
   type ApiProductDetail,
   type ApiProductListItem,
+  type ApiRunSummary,
   type CheckUpsertInput,
   type NewPropertyInput,
 } from "@/lib/api";
@@ -172,14 +174,28 @@ export function useProductsQuery() {
   });
 }
 
-export function useProductDetailQuery(id: string | null) {
+export function useProductDetailQuery(id: string | null, runId?: string | null) {
   return useQuery({
-    queryKey: ["product", id],
-    queryFn: () => getProductDetailApi(id as string),
+    // runId in the key so opening a past run does not serve the latest from cache
+    queryKey: ["product", id, runId ?? "latest"],
+    queryFn: () => getProductDetailApi(id as string, runId),
     enabled: id !== null,
     retry: (count, err) =>
       !(err instanceof ApiError && err.status === 404) && count < 1,
   });
+}
+
+/** Run history for a product, newest first. Read-only summaries; opening one
+ *  re-fetches the detail with ?run_id=. */
+export function useProductRuns(productId: string): {
+  runs: ApiRunSummary[];
+  isLoading: boolean;
+} {
+  const q = useQuery({
+    queryKey: ["product-runs", productId],
+    queryFn: () => getProductRunsApi(productId),
+  });
+  return { runs: q.data ?? [], isLoading: q.isLoading };
 }
 
 /** Dashboard + sidebar product list: ONLY GET /products results, joined with
@@ -197,7 +213,7 @@ export function useProducts(): {
 
   const details = useQueries({
     queries: apiItems.map((p) => ({
-      queryKey: ["product", p.id],
+      queryKey: ["product", p.id, "latest"],
       queryFn: () => getProductDetailApi(p.id),
       staleTime: 5_000,
       refetchInterval: ACTIVE_STATUSES.has(p.last_run_status ?? "")
@@ -366,13 +382,15 @@ export interface ProductView {
    *  self-healing auto-suggest so a refused grouping is never re-fired. */
   hasIssueRows: boolean;
   views: FlagView[];
+  /** false when a PAST run is on screen, so the UI can say so plainly */
+  isLatestRun: boolean;
   isLoading: boolean;
   apiDown: boolean;
   notFound: boolean;
 }
 
-export function useProductView(productId: string): ProductView {
-  const q = useProductDetailQuery(productId);
+export function useProductView(productId: string, runId?: string | null): ProductView {
+  const q = useProductDetailQuery(productId, runId);
   const lifecycles = useFlagStore((s) => s.lifecycles);
   const seed = useFlagStore((s) => s.seed);
 
@@ -395,6 +413,7 @@ export function useProductView(productId: string): ProductView {
       const built = buildProductView(q.data, lifecycles);
       return {
         ...built,
+        isLatestRun: q.data.is_latest_run ?? true,
         isLoading: false,
         apiDown: false,
         notFound: false,
@@ -407,6 +426,7 @@ export function useProductView(productId: string): ProductView {
       wordingClusterCount: 0,
       hasIssueRows: false,
       views: [],
+      isLatestRun: true,
       isLoading: q.isLoading,
       apiDown: q.isError && !notFound,
       notFound,

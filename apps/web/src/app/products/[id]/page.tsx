@@ -26,7 +26,8 @@
 
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Loader2, RefreshCw, Sparkles, Undo2 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Check, History, Loader2, RefreshCw, Sparkles, Undo2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MetricCard } from "@/components/primitives/metric-card";
@@ -40,11 +41,13 @@ import { ApiError } from "@/lib/api";
 import {
   useDisposition,
   useIssueState,
+  useProductRuns,
   useProductView,
   useSuggestIssues,
   type ClusterView,
   type FlagView,
 } from "@/lib/data";
+import type { ApiRunSummary } from "@/lib/api";
 import { useFlagStore } from "@/lib/flag-store";
 import type {
   FlagState,
@@ -76,6 +79,8 @@ export default function ProductDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const runParam = useSearchParams().get("run");
+  const { runs } = useProductRuns(id);
   const {
     summary,
     hero,
@@ -85,7 +90,8 @@ export default function ProductDetailPage({
     views,
     isLoading,
     apiDown,
-  } = useProductView(id);
+    isLatestRun,
+  } = useProductView(id, runParam);
   const [grouping, setGrouping] = useState<Grouping>("issue");
   const [ungrouped, setUngrouped] = useState<UngroupedIssue[]>([]);
   const suggest = useSuggestIssues(id);
@@ -132,6 +138,22 @@ export default function ProductDetailPage({
         </Link>{" "}
         <span className="text-border">›</span> {summary.name}
       </div>
+
+      {!isLatestRun ? (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-warning/40 bg-warning-bg px-4 py-2.5 text-[13px] text-warning-text">
+          <History className="size-4 flex-none" />
+          <span>
+            You are viewing a past check. These findings are a record of that
+            run, not the current compliance picture.
+          </span>
+          <Link
+            href={`/products/${id}`}
+            className="ml-auto font-medium text-primary hover:underline"
+          >
+            Back to latest
+          </Link>
+        </div>
+      ) : null}
 
       <div className="mb-5 flex items-start justify-between">
         <div className="flex flex-col gap-1.5">
@@ -288,7 +310,69 @@ export default function ProductDetailPage({
           )}
         </>
       )}
+
+      <RunHistory runs={runs} productId={id} currentRunId={summary.runId} />
     </main>
+  );
+}
+
+/** Every check is retained; without this only the newest was reachable, so a
+ *  completed run vanished from view when the next one started. Read-only. */
+function RunHistory({
+  runs,
+  productId,
+  currentRunId,
+}: {
+  runs: ApiRunSummary[];
+  productId: string;
+  currentRunId: string | null;
+}) {
+  if (runs.length < 2) return null; // nothing to go back to yet
+  return (
+    <section className="mt-9">
+      <div className="mb-3 flex items-center gap-2">
+        <History className="size-3.5 text-muted-foreground" />
+        <h2 className="text-[13px] font-semibold">Run history</h2>
+        <span className="text-xs text-muted-foreground">
+          {runs.length} checks
+        </span>
+      </div>
+      <div className="overflow-hidden rounded-lg border border-border bg-background">
+        {runs.map((r, i) => {
+          const isCurrent = r.id === currentRunId;
+          const when = r.started_at
+            ? new Date(r.started_at).toLocaleString(undefined, {
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })
+            : "unknown time";
+          return (
+            <Link
+              key={r.id}
+              href={i === 0 ? `/products/${productId}` : `/products/${productId}?run=${r.id}`}
+              aria-current={isCurrent ? "true" : undefined}
+              className={`flex items-center gap-3 border-b border-border/60 px-5 py-3 text-[13px] last:border-b-0 hover:bg-surface ${
+                isCurrent ? "bg-surface" : ""
+              }`}
+            >
+              <span className="w-36 flex-none tabular-nums">{when}</span>
+              <span className="w-20 flex-none text-xs text-muted-foreground">
+                {i === 0 ? "latest" : r.mode}
+              </span>
+              <span className="flex-1 text-muted-foreground">
+                {r.flag_count} {r.flag_count === 1 ? "flag" : "flags"}
+                {r.status !== "completed" ? ` · ${r.status}` : ""}
+              </span>
+              <span className="tabular-nums text-muted-foreground">
+                {r.verified_score !== null ? `${r.verified_score.toFixed(2)}%` : "—"}
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
