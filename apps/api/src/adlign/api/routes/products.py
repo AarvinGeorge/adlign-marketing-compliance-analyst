@@ -43,8 +43,50 @@ async def list_products(request: Request) -> list[dict]:
         return out
 
 
+@router.get("/products/{product_id}/runs")
+async def product_runs(product_id: str, request: Request) -> list[dict]:
+    """Run history for a product, newest first. Every run is retained; without
+    this only the latest was reachable, so a completed check disappeared from
+    view when the next one started. Read-only summary rows — open one via
+    GET /products/{id}?run_id=...
+
+    NOTE on the scores: they are each valid for their own run but are NOT
+    comparable across runs — every run covers a different set of pages
+    (discovery selects different URLs, caps differ, corpus runs use a fixed
+    benchmark corpus, and the site changes between runs). The UI deliberately
+    does not render them as a column, because a column of percentages reads as
+    a trend and would be a false one. Kept in the payload as each run's own
+    record; any consumer must respect that caveat."""
+    from sqlalchemy import func
+
+    async with request.app.state.session_factory() as session:
+        if await session.get(Product, product_id) is None:
+            raise HTTPException(404, "product not found")
+        counts = dict((await session.execute(
+            select(Flag.run_id, func.count(Flag.id)).group_by(Flag.run_id)
+        )).all())
+        runs = (await session.execute(
+            select(Run).where(Run.product_id == product_id)
+            .order_by(desc(Run.started_at))
+        )).scalars().all()
+        return [{
+            "id": r.id,
+            "started_at": r.started_at.isoformat() if r.started_at else None,
+            "finished_at": r.finished_at.isoformat() if r.finished_at else None,
+            "status": r.status,
+            "mode": r.mode,
+            "flag_count": counts.get(r.id, 0),
+            "draft_score": (r.scores or {}).get("draft"),
+            "verified_score": (r.scores or {}).get("verified"),
+        } for r in runs]
+
+
 @router.get("/products/{product_id}")
-async def product_detail(product_id: str, request: Request) -> dict:
+async def product_detail(product_id: str, request: Request,
+                         run_id: str | None = None) -> dict:
+    """Defaults to the latest run. `run_id` opens a PAST run instead, reusing
+    the same payload shape so the UI renders history with the same components.
+    `is_latest_run` lets the UI say plainly which one is on screen."""
     async with request.app.state.session_factory() as session:
         product = await session.get(Product, product_id)
         if product is None:
@@ -52,10 +94,19 @@ async def product_detail(product_id: str, request: Request) -> dict:
         properties = (await session.execute(
             select(Property).where(Property.product_id == product_id)
         )).scalars().all()
-        latest = (await session.execute(
+        newest = (await session.execute(
             select(Run).where(Run.product_id == product_id)
             .order_by(desc(Run.started_at)).limit(1)
         )).scalar_one_or_none()
+        if run_id is None:
+            latest = newest
+        else:
+            latest = (await session.execute(
+                select(Run).where(Run.id == run_id,
+                                  Run.product_id == product_id)
+            )).scalar_one_or_none()
+            if latest is None:  # unknown, or belongs to another product
+                raise HTTPException(404, "run not found for this product")
         flags: list[dict] = []
         clusters: dict[str, str] = {}
         cluster_payloads: list[dict] = []
@@ -187,6 +238,9 @@ async def product_detail(product_id: str, request: Request) -> dict:
 
         return {
             "progress": progress,
+            # false when viewing history, so the UI never passes a past run
+            # off as the current compliance picture
+            "is_latest_run": bool(latest and newest and latest.id == newest.id),
             "product": {"id": product.id, "name": product.name,
                         "status": product.status},
             "run_id": latest.id if latest else None,  # why-flagged chain source

@@ -155,6 +155,17 @@ export interface ApiRunProgress {
   elapsed_seconds: number;
 }
 
+export interface ApiRunSummary {
+  id: string;
+  started_at: string | null;
+  finished_at: string | null;
+  status: string;
+  mode: string;
+  flag_count: number;
+  draft_score: number | null;
+  verified_score: number | null;
+}
+
 export interface ApiProductDetail {
   product: { id: string; name: string; status: string };
   properties: ApiProperty[];
@@ -164,6 +175,9 @@ export interface ApiProductDetail {
   run_id?: string | null;
   model_config?: { check?: string } | null;
   progress?: ApiRunProgress | null; // present only while a run is active
+  // false when a PAST run is being viewed, so the UI never presents history
+  // as the current compliance picture. Optional: legacy payloads lack it.
+  is_latest_run?: boolean;
 }
 
 export interface ApiDispositionResult {
@@ -191,8 +205,16 @@ export function getProductsApi(): Promise<ApiProductListItem[]> {
   return fetchJson<ApiProductListItem[]>("/products");
 }
 
-export function getProductDetailApi(id: string): Promise<ApiProductDetail> {
-  return fetchJson<ApiProductDetail>(`/products/${id}`);
+export function getProductDetailApi(
+  id: string,
+  runId?: string | null
+): Promise<ApiProductDetail> {
+  const q = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
+  return fetchJson<ApiProductDetail>(`/products/${id}${q}`);
+}
+
+export function getProductRunsApi(id: string): Promise<ApiRunSummary[]> {
+  return fetchJson<ApiRunSummary[]>(`/products/${id}/runs`);
 }
 
 export function postDisposition(
