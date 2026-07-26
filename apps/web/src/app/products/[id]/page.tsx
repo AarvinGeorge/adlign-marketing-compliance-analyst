@@ -27,7 +27,15 @@
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Check, History, Loader2, RefreshCw, Sparkles, Undo2 } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  History,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  Undo2,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MetricCard } from "@/components/primitives/metric-card";
@@ -347,6 +355,7 @@ function RunHistory({
       <div className="overflow-hidden rounded-lg border border-border bg-background">
         {runs.map((r, i) => {
           const isCurrent = r.id === currentRunId;
+          const failed = r.status !== "completed";
           const when = r.started_at
             ? new Date(r.started_at).toLocaleString(undefined, {
                 month: "short",
@@ -360,18 +369,48 @@ function RunHistory({
               key={r.id}
               href={i === 0 ? `/products/${productId}` : `/products/${productId}?run=${r.id}`}
               aria-current={isCurrent ? "true" : undefined}
-              className={`flex items-center gap-3 border-b border-border/60 px-5 py-3 text-[13px] last:border-b-0 hover:bg-surface ${
+              className={`group flex items-center gap-3 border-b border-border/60 px-5 py-2.5 text-[13px] transition-colors last:border-b-0 hover:bg-surface ${
                 isCurrent ? "bg-surface" : ""
               }`}
             >
-              <span className="w-36 flex-none tabular-nums">{when}</span>
-              <span className="w-20 flex-none text-xs text-muted-foreground">
-                {i === 0 ? "latest" : r.mode}
+              <span
+                className={`w-[132px] flex-none tabular-nums ${
+                  isCurrent ? "font-medium" : ""
+                }`}
+              >
+                {when}
               </span>
-              <span className="flex-1 text-muted-foreground">
+              {/* mode is shown for EVERY row: the newest run is also a live or
+                  corpus run, and collapsing the two hid that */}
+              <span className="w-14 flex-none font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
+                {r.mode}
+              </span>
+              {/* fixed slot so the columns stay aligned whether or not the
+                  badges are present */}
+              <span className="flex w-[104px] flex-none items-center gap-1.5">
+                {i === 0 ? (
+                  <Badge
+                    variant="outline"
+                    className="h-[18px] rounded-sm px-1.5 text-[10px] font-medium"
+                  >
+                    latest
+                  </Badge>
+                ) : null}
+                {failed ? (
+                  <span className="inline-flex h-[18px] items-center rounded-sm bg-warning-bg px-1.5 text-[10px] font-medium text-warning-text">
+                    {r.status}
+                  </span>
+                ) : null}
+              </span>
+              <span
+                className={`ml-auto tabular-nums ${
+                  failed ? "text-muted-foreground/60" : "text-muted-foreground"
+                }`}
+              >
                 {r.flag_count} {r.flag_count === 1 ? "flag" : "flags"}
-                {r.status !== "completed" ? ` · ${r.status}` : ""}
               </span>
+              {/* it is a link; make it look like one on hover */}
+              <ChevronRight className="size-3.5 flex-none text-transparent transition-colors group-hover:text-muted-foreground" />
             </Link>
           );
         })}
