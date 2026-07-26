@@ -317,7 +317,14 @@ export default function ProductDetailPage({
 }
 
 /** Every check is retained; without this only the newest was reachable, so a
- *  completed run vanished from view when the next one started. Read-only. */
+ *  completed run vanished from view when the next one started. Read-only.
+ *
+ *  Deliberately NO compliance score column. The score is valid for its own run
+ *  but NOT comparable across rows: each run covers a different set of pages
+ *  (discovery picks different URLs, caps differ, corpus runs use a fixed
+ *  benchmark corpus, and the site itself changes). A column of percentages
+ *  reads as a trend and would be a false one. The score stays visible inside
+ *  a run, where its coverage is on screen to give it meaning. */
 function RunHistory({
   runs,
   productId,
@@ -364,9 +371,6 @@ function RunHistory({
               <span className="flex-1 text-muted-foreground">
                 {r.flag_count} {r.flag_count === 1 ? "flag" : "flags"}
                 {r.status !== "completed" ? ` · ${r.status}` : ""}
-              </span>
-              <span className="tabular-nums text-muted-foreground">
-                {r.verified_score !== null ? `${r.verified_score.toFixed(2)}%` : "—"}
               </span>
             </Link>
           );

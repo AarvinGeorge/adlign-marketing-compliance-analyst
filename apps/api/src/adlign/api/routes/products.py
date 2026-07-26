@@ -48,7 +48,15 @@ async def product_runs(product_id: str, request: Request) -> list[dict]:
     """Run history for a product, newest first. Every run is retained; without
     this only the latest was reachable, so a completed check disappeared from
     view when the next one started. Read-only summary rows — open one via
-    GET /products/{id}?run_id=..."""
+    GET /products/{id}?run_id=...
+
+    NOTE on the scores: they are each valid for their own run but are NOT
+    comparable across runs — every run covers a different set of pages
+    (discovery selects different URLs, caps differ, corpus runs use a fixed
+    benchmark corpus, and the site changes between runs). The UI deliberately
+    does not render them as a column, because a column of percentages reads as
+    a trend and would be a false one. Kept in the payload as each run's own
+    record; any consumer must respect that caveat."""
     from sqlalchemy import func
 
     async with request.app.state.session_factory() as session:
