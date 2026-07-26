@@ -16,16 +16,16 @@ from __future__ import annotations
 
 from datetime import datetime
 
-# Fraction of a run's wall clock each phase typically owns. Ordering matters
-# more than precision: the ETA self-corrects from observed elapsed time, these
-# weights just stop the bar from stalling in the long analysis phase.
+# Where each phase ends on the PROGRESS BAR. These are display positions, not
+# time predictions: they keep the bar moving monotonically through the run.
+# The ETA deliberately does NOT use them (see _estimate_remaining) because the
+# real proportions swing with sitemap size, page count and site speed.
 _DISCOVER_END = 0.05
 _FETCH_END = 0.40
 _ANALYZE_END = 0.95
 
 # Refuse to show an ETA below these: a guess from 1 second of data is noise.
-_MIN_ELAPSED_S = 5
-_MIN_FRACTION = 0.05
+_MIN_UNITS = 2  # rate from one unit is noise; wait for a second
 
 
 def _count(events: list[dict], type_: str) -> int:
@@ -37,6 +37,55 @@ def _last(events: list[dict], type_: str, node: str | None = None) -> dict | Non
         if e.get("type") == type_ and (node is None or e.get("node") == node):
             return e
     return None
+
+
+def _first(events: list[dict], type_: str, node: str | None = None) -> dict | None:
+    for e in events:
+        if e.get("type") == type_ and (node is None or e.get("node") == node):
+            return e
+    return None
+
+
+def _estimate_remaining(
+    events: list[dict], phase: str, done: int, total: int, now: datetime | None,
+) -> int | None:
+    """Seconds left, measured from THIS run's own pace.
+
+    An earlier version extrapolated `elapsed / assumed_phase_fraction`, which
+    needs the phase weights to be right. They are not, and cannot be: on one
+    measured run discovery took 25% of the wall clock against an assumed 5%,
+    and those proportions shift with sitemap size, page count and site speed.
+    Dividing a discovery-dominated elapsed time by a 5% fraction is what
+    produced an 83-minute estimate on a three-minute run.
+
+    So estimate from what this run has actually demonstrated:
+      analyzing - time spent analysing per material, applied to the rest.
+      fetching  - time spent fetching per page, applied to the pages left,
+                  plus the same per-page cost for the analysis still to come
+                  (a prior, until analysis reports a rate of its own).
+    Anything without countable units returns None and the UI says
+    "estimating" rather than showing a number it cannot stand behind.
+    """
+    if now is None or total <= 0 or done < _MIN_UNITS or phase not in ("fetching", "analyzing"):
+        return None
+
+    marker = ({"analyzing": _first(events, "node_started", "check")}
+              .get(phase)
+              or _first(events, "pages_discovered")
+              or _first(events, "material_fetched"))
+    started = (marker or {}).get("ts")
+    if started is None:
+        return None
+
+    in_phase = (now - started).total_seconds()
+    if in_phase <= 0:
+        return None
+
+    per_unit = in_phase / done
+    remaining = (total - done) * per_unit
+    if phase == "fetching":
+        remaining += total * per_unit  # analysis still to come
+    return max(0, int(round(remaining)))
 
 
 def derive_progress(
@@ -81,15 +130,7 @@ def derive_progress(
 
     fraction = max(0.0, min(1.0, fraction))
 
-    # An ETA needs a MEASURABLE unit of work. During discovery there is no
-    # counter (done/total is 0/0) and the elapsed time is dominated by an
-    # unbounded sitemap+ranking step, so extrapolating produced numbers that
-    # grew as the run progressed (observed: "35 min left" on a 3 min run).
-    # No countable work -> no rate -> say "estimating" instead of guessing.
-    eta: int | None = None
-    if total > 0 and phase != "done" and elapsed >= _MIN_ELAPSED_S and fraction >= _MIN_FRACTION:
-        remaining = elapsed * (1.0 - fraction) / fraction
-        eta = int(round(remaining))
+    eta = _estimate_remaining(events, phase, done, total, now)
 
     return {
         "phase": phase,

@@ -132,3 +132,35 @@ def test_no_eta_during_discovery_where_there_is_nothing_to_count():
     p = derive_progress(evs, cap=10, now=T0 + timedelta(seconds=112))
     assert p["phase"] == "discovering"
     assert p["eta_seconds"] is None
+
+
+def test_long_discovery_does_not_inflate_the_estimate():
+    """Regression: a run whose discovery dominated the wall clock reported
+    ~83 minutes left while fetching, because the old estimator divided total
+    elapsed by an assumed 5% discovery weight. The estimate must come from the
+    fetch rate this run actually demonstrated, not from elapsed time."""
+    evs = [ev("run_started", "graph", at=0),
+           ev("node_started", "ingest", at=0),
+           ev("pages_discovered", "ingest", {"candidates": 9}, at=43),   # 43s of discovery
+           ev("material_fetched", "ingest", at=52),
+           ev("material_fetched", "ingest", at=61),
+           ev("material_fetched", "ingest", at=70)]
+    p = derive_progress(evs, cap=10, now=T0 + timedelta(seconds=70))
+    assert p["phase"] == "fetching"
+    # 3 pages in 27s -> 9s each; 6 left to fetch + 9 to analyse ~= 135s.
+    # The bug produced ~5000s here.
+    assert p["eta_seconds"] is not None
+    assert p["eta_seconds"] < 400
+
+
+def test_analysis_estimate_uses_the_analysis_rate_only():
+    """Analysis has its own measured pace; discovery/fetch time must not leak
+    into it."""
+    evs = [ev("run_started", "graph", at=0),
+           ev("pages_discovered", "ingest", {"candidates": 9}, at=43),
+           ev("material_fetched", "ingest", at=52),
+           ev("node_started", "check", {"materials": 9}, at=126),
+           ev("material_checked", "check", {"checked": 6, "materials": 9}, at=156)]
+    p = derive_progress(evs, cap=10, now=T0 + timedelta(seconds=156))
+    # 6 materials in 30s -> 5s each; 3 left -> ~15s. Real run finished in 14s.
+    assert 5 <= p["eta_seconds"] <= 40
