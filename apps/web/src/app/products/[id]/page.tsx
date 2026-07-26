@@ -168,7 +168,7 @@ export default function ProductDetailPage({
                 {c.label}
               </span>
             ))}
-            {summary.lastChecked ? (
+            {summary.lastChecked && isLatestRun ? (
               <span>{summary.lastChecked.toLowerCase()}</span>
             ) : null}
           </div>
